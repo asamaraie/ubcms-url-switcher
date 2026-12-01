@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "UBCMS URL Switcher",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Switch UBCMS environments (including localhost), AEM views, or CRX/DE, or translate live Buffalo URLs.",
   "permissions": ["activeTab"],
   "host_permissions": ["https://www.buffalo.edu/etc/all-sites.html"],
