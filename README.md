@@ -87,7 +87,9 @@ page; users should download the bundled signed package instead.
 ## Use
 
 - The popup reads the current tab. You can also paste a full URL or `/content/` path.
-- Choose **Author**, **QA**, **QA2**, **Dev**, or **Localhost**.
+- Choose **Author**, **QA**, **QA2**, **Dev**, **Localhost**, or **Live**.
+  **Live** previews the real public URL (Page view only) and is disabled when
+  the path is not a live UB site.
 - Choose **Page**, **Editor**, **Sites**, **Assets**, or **CRX/DE**.
 - Check the destination preview. **Open URL** navigates the current tab by default.
 - Select **Open in a new tab** to keep the current tab and open a separate tab.
@@ -205,9 +207,33 @@ https://www.buffalo.edu/asiainstitute/news-events/latest_news.html
 https://ubcms-qa.buffalo.edu/editor.html/content/www/asiainstitute/news-events/latest_news.html
 ```
 
-Only full `www.buffalo.edu` URLs receive the `/content/www` prefix.
+Live URLs are mapped using the UBCMS dispatcher vhosts and Sling
+`/etc/map.publish` rules, in both directions:
+
+| Live URL | Content path |
+| --- | --- |
+| `https://www.buffalo.edu/` | `/content/www/home` |
+| `https://www.buffalo.edu/<path>` | `/content/www/<path>` |
+| `https://www.buffalo.edu/grad/...` | `/content/grad/...` |
+| `https://www.buffalo.edu/content/{demo,cas,gse,dam,shared,...}/...` | unchanged |
+| `https://socialwork.buffalo.edu/<section>/...` | `/content/socialwork/home/<section>/...` |
+| `https://publichealth.buffalo.edu/` | `/content/sphhp/home` |
+| `https://engineering.buffalo.edu/` | `/content/engineering/home` |
+| `https://ubcms.buffalo.edu/...` | `/content/www/cmshelp/...` |
+| `https://emergency.buffalo.edu/...`, `https://mobile.buffalo.edu/...` | `/content/www/emergency/...`, `/content/www/mobile/...` |
+| `https://<school>.buffalo.edu/...` | `/content/<root>/...` (arts-sciences, dental, ed, medicine, nursing, pharmacy, undergrad, library, management→mgt, archplan→ap, m→mobile/ubmobile) |
+| `https://www.law.buffalo.edu/...`, `https://www.ubcfa.org/...` | `/content/law/...`, `/content/ubcfa/...` |
+
 Existing `/content/...` paths are never prefixed again. Other public domains
-are unsupported; no domain-specific mapping is guessed.
+are unsupported. Content paths without a dedicated host fall back to
+`https://www.buffalo.edu/content/...`.
+
+For **Live**, the destination is checked against the UB site list
+(`https://www.buffalo.edu/etc/all-sites.html`). A page is live only when it is
+inside a listed site root, so `/content/www/demo` is rejected with
+"Not a live site" when only `/content/demo` is listed. DAM assets are not
+checked. If the list cannot be loaded, the preview is still shown with a
+"not verified" notice.
 
 Query strings and fragments are preserved, including when switching views.
 This means parameters such as `wcmmode=disabled` remain until you remove them
@@ -250,8 +276,12 @@ authenticate you, or bypass VPN/network/access requirements.
 
 `activeTab` grants temporary access to the tab when you invoke the extension.
 Firefox's manifest declares that the extension collects no data.
-No persistent host permissions, browsing-history permission, content scripts,
-or background worker. The extension makes no network requests; opening a
+The only host permission is `https://www.buffalo.edu/etc/all-sites.html`
+(browsers may ask you to approve it on install or update). The popup makes one
+GET request to that page to read the public UB site list, then caches the
+parsed site roots in the extension's `localStorage` for 24 hours; a stale cache
+is used if a refresh fails. No browsing data is sent. There is no
+browsing-history permission, content script, or background worker; opening a
 destination navigates your browser normally. Clipboard access happens only when
 you click **Copy URL**. If the browser denies copying, select the preview and copy
 it manually; the popup shows the error.
@@ -280,6 +310,9 @@ These do not replace testing an installed extension in each browser.
    the original tab navigates to QA2.
 3. Check **Open in a new tab** and verify navigation creates a separate tab.
 4. Paste the live example above and verify the exact `/content/www/` mapping.
+   Select **Live** and confirm the preview returns to the public URL; paste
+   `/content/www/demo.html` and confirm Live is disabled or reports
+   "Not a live site".
 5. Toggle Page / Editor / Sites and confirm no repeated prefixes or `.html`.
 6. Paste `/content/demo/news/story.html`, select Assets and QA2, and confirm
    `https://ubcms-qa2.buffalo.edu/assets.html/content/dam/demo`. From a DAM

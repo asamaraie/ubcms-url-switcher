@@ -38,7 +38,46 @@ export const ADVANCED_TARGETS = Object.freeze([
   { id: "localhost-publisher", group: "Localhost", label: "Publisher", role: "publisher", origin: "http://localhost:4503" }
 ]);
 
+export const LIVE_SITES_URL = "https://www.buffalo.edu/etc/all-sites.html";
+const LIVE_WWW = "www.buffalo.edu";
+
+// Live host <-> content root, from ubcms-dispatcher vhost.d rewrites and Sling /etc/map.publish.
+// Content-to-live uses the first non-alias match, so nested roots precede /content/www.
+export const LIVE_HOSTS = Object.freeze([
+  { host: "emergency.buffalo.edu", root: "/content/www/emergency" },
+  { host: "mobile.buffalo.edu", root: "/content/www/mobile" },
+  { host: "ubcms.buffalo.edu", root: "/content/www/cmshelp" },
+  { host: LIVE_WWW, root: "/content/grad", prefix: "/grad" },
+  { host: LIVE_WWW, root: "/content/www", home: "/content/www/home" },
+  { host: "archplan.buffalo.edu", root: "/content/ap" },
+  { host: "ap.buffalo.edu", root: "/content/ap", alias: true },
+  { host: "arts-sciences.buffalo.edu", root: "/content/arts-sciences" },
+  { host: "dental.buffalo.edu", root: "/content/dental" },
+  { host: "ed.buffalo.edu", root: "/content/ed" },
+  { host: "engineering.buffalo.edu", root: "/content/engineering", home: "/content/engineering/home" },
+  { host: "library.buffalo.edu", root: "/content/library" },
+  { host: "cms.lib.buffalo.edu", root: "/content/library", alias: true },
+  { host: "m.buffalo.edu", root: "/content/mobile/ubmobile" },
+  { host: "management.buffalo.edu", root: "/content/mgt" },
+  { host: "mgt.buffalo.edu", root: "/content/mgt", alias: true },
+  { host: "medicine.buffalo.edu", root: "/content/medicine" },
+  { host: "nursing.buffalo.edu", root: "/content/nursing" },
+  { host: "pharmacy.buffalo.edu", root: "/content/pharmacy" },
+  { host: "publichealth.buffalo.edu", root: "/content/sphhp", home: "/content/sphhp/home" },
+  {
+    host: "socialwork.buffalo.edu", root: "/content/socialwork", home: "/content/socialwork/home",
+    sections: ["about", "admissions", "alumni", "current-students", "education", "faculty-research",
+      "field-educators-liaisons", "information-faculty-staff", "news-events", "resources"]
+  },
+  { host: "undergrad.buffalo.edu", root: "/content/undergrad" },
+  { host: "www.law.buffalo.edu", root: "/content/law" },
+  { host: "www.ubcfa.org", root: "/content/ubcfa" }
+]);
+
 export function getTarget(id) {
+  if (id === "live") {
+    return { origin: `https://${LIVE_WWW}`, role: "live" };
+  }
   if (Object.hasOwn(ENVIRONMENTS, id)) {
     return { origin: ENVIRONMENTS[id], role: "author" };
   }
@@ -60,6 +99,59 @@ const PREFIXES = [
 
 function isWithin(path, root) {
   return path === root || path.startsWith(`${root}/`);
+}
+
+function liveToContent(url) {
+  const sites = LIVE_HOSTS.filter((site) => site.host === url.hostname);
+  if (!sites.length) return null;
+  const path = url.pathname;
+  if (path === "/") {
+    const site = sites.at(-1);
+    return `${site.home ?? site.root}.html`;
+  }
+  // The dispatcher passes /content/... through unchanged (e.g. /content/demo on www).
+  if (isWithin(path, "/content")) return path;
+  for (const site of sites) {
+    if (site.prefix && (path === `${site.prefix}.html` || path.startsWith(`${site.prefix}/`))) {
+      return `${site.root}${path.slice(site.prefix.length)}`;
+    }
+  }
+  const site = sites.find((entry) => !entry.prefix);
+  const section = path.slice(1).split(/[/.]/)[0];
+  return site.sections?.includes(section) ? `${site.home}${path}` : `${site.root}${path}`;
+}
+
+export function contentToLive(contentPath) {
+  const path = contentPath.replace(/\/+$/, "").replace(/\.html$/, "");
+  if (isWithin(path, "/content/dam")) return `https://${LIVE_WWW}${contentPath}`;
+  const site = LIVE_HOSTS.find((entry) => !entry.alias && isWithin(path, entry.root));
+  if (!site) return `https://${LIVE_WWW}${path}.html`;
+  if (!site.prefix && (path === site.root || path === site.home)) return `https://${site.host}/`;
+  let rest = path.slice(site.root.length);
+  if (site.sections && isWithin(path, site.home)) {
+    const section = path.slice(site.home.length + 1).split("/")[0];
+    if (site.sections.includes(section)) rest = path.slice(site.home.length);
+  }
+  return `https://${site.host}${site.prefix ?? ""}${rest}.html`;
+}
+
+// Converts all-sites.html links into the content roots of published sites.
+export function parseLiveSites(html) {
+  const roots = new Set();
+  for (const [, href] of html.matchAll(/href="(https?:\/\/[^"]+)"/g)) {
+    try {
+      const contentPath = liveToContent(new URL(href));
+      if (contentPath) roots.add(contentPath.replace(/\.html$/, "").replace(/\/+$/, ""));
+    } catch {
+      // Ignore malformed links; the remaining sites stay usable.
+    }
+  }
+  return [...roots];
+}
+
+export function isLiveSite(contentPath, liveSites) {
+  const path = contentPath.replace(/\/+$/, "").replace(/\.html$/, "");
+  return liveSites.some((root) => isWithin(path, root));
 }
 
 export function parseSource(input) {
@@ -84,9 +176,9 @@ export function parseSource(input) {
     const known = new URL(ENVIRONMENTS[key]);
     return url.origin === known.origin || (!url.port && !known.port && known.hostname === url.hostname);
   }) ?? ADVANCED_TARGETS.find((target) => target.origin === url.origin)?.id;
-  const live = !pathOnly && !url.port && url.hostname === "www.buffalo.edu";
+  const live = !pathOnly && !url.port && LIVE_HOSTS.some((site) => site.host === url.hostname);
   if (!environment && !live) {
-    throw new Error("Unsupported host, scheme or port. Use a configured target or www.buffalo.edu.");
+    throw new Error("Unsupported host, scheme or port. Use a configured target or a live UB site.");
   }
 
   let contentPath = url.pathname;
@@ -104,8 +196,7 @@ export function parseSource(input) {
       throw new Error("Unsupported CRX/DE path. Select a node under /content.");
     }
   } else if (live) {
-    contentPath = `/content/www${contentPath}`;
-    view = "editor";
+    contentPath = liveToContent(url);
   } else {
     for (const [prefix, mode] of PREFIXES) {
       if (contentPath === prefix || contentPath.startsWith(`${prefix}/`)) {
@@ -132,7 +223,7 @@ export function parseSource(input) {
 
   return {
     environment: pathOnly || live ? "qa" : environment,
-    view: pathOnly && !dam ? "editor" : view,
+    view: (pathOnly || live) && !dam ? "editor" : view,
     contentPath,
     dam,
     ...(nodePath && { nodePath }),
@@ -141,16 +232,23 @@ export function parseSource(input) {
   };
 }
 
-export function buildUrl(input, environment, view) {
+export function buildUrl(input, environment, view, liveSites = null) {
   const target = getTarget(environment);
   if (!VIEWS.has(view)) {
     throw new Error("Choose a supported view.");
   }
   if (target.role !== "author" && view !== "page") {
+    if (target.role === "live") throw new Error("Live sites support rendered Page view only.");
     throw new Error("Publishers and dispatchers support rendered Page view only.");
   }
   const source = parseSource(input);
   let path = source.contentPath;
+  if (target.role === "live") {
+    if (!source.dam && liveSites && !isLiveSite(source.contentPath, liveSites)) {
+      throw new Error(`Not a live site: ${source.contentPath.replace(/\.html$/, "")} is not in the UB site list.`);
+    }
+    return `${contentToLive(source.contentPath)}${source.search}${source.hash}`;
+  }
   if (view === "crxde") {
     path = source.nodePath ?? path.replace(/\/+$/, "");
     if (!source.nodePath && !source.dam) path = path.replace(/\.html$/, "");

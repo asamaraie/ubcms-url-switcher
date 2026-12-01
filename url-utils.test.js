@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ADVANCED_TARGETS, buildUrl, ENVIRONMENTS, parseSource } from "./url-utils.js";
+import { ADVANCED_TARGETS, buildUrl, contentToLive, ENVIRONMENTS, isLiveSite, parseLiveSites, parseSource } from "./url-utils.js";
 
 test("switches the demo page between QA and QA2 without changing its content path", () => {
   for (const environment of ["qa", "qa2"]) {
@@ -292,5 +292,64 @@ test("CRX/DE URLs are recognized and switch back to other environments and views
     "http://localhost:4502/crx/de/index.jsp#/content-other"
   ]) {
     assert.throws(() => parseSource(input), /CRX\/DE path/, input);
+  }
+});
+
+const SITE_LIST = `
+<a href="https://www.buffalo.edu/">UB</a><br/>
+<a href="https://www.buffalo.edu/asiainstitute.html">Asia</a><br/>
+<a href="https://www.buffalo.edu/content/demo.html">Demo</a><br/>
+<a href="https://socialwork.buffalo.edu/">SW</a><br/>
+<a href="https://publichealth.buffalo.edu/">PH</a><br/>
+<a href="https://ubcms.buffalo.edu/">Help</a><br/>
+<a href="https://www.buffalo.edu/grad.html">Grad</a><br/>`;
+
+test("parses the UB site list into content roots", () => {
+  assert.deepEqual(parseLiveSites(SITE_LIST).sort(), [
+    "/content/demo", "/content/grad", "/content/socialwork/home", "/content/sphhp/home",
+    "/content/www/asiainstitute", "/content/www/cmshelp", "/content/www/home"
+  ]);
+});
+
+test("maps content paths to real live hosts using dispatcher and Sling rules", () => {
+  const cases = {
+    "/content/demo/news.html": "https://www.buffalo.edu/content/demo/news.html",
+    "/content/www/home.html": "https://www.buffalo.edu/",
+    "/content/www/asiainstitute/x.html": "https://www.buffalo.edu/asiainstitute/x.html",
+    "/content/grad/apply.html": "https://www.buffalo.edu/grad/apply.html",
+    "/content/socialwork/home/about/x.html": "https://socialwork.buffalo.edu/about/x.html",
+    "/content/sphhp/home": "https://publichealth.buffalo.edu/",
+    "/content/www/cmshelp/a.html": "https://ubcms.buffalo.edu/a.html",
+    "/content/dam/www/a.pdf": "https://www.buffalo.edu/content/dam/www/a.pdf"
+  };
+  for (const [path, live] of Object.entries(cases)) {
+    assert.equal(contentToLive(path), live, path);
+    assert.equal(buildUrl(path, "live", "page"), live, path);
+  }
+});
+
+test("parses live URLs on mapped hosts back to content paths", () => {
+  assert.equal(parseSource("https://www.buffalo.edu/grad/x.html").contentPath, "/content/grad/x.html");
+  assert.equal(parseSource("https://socialwork.buffalo.edu/about/x.html").contentPath, "/content/socialwork/home/about/x.html");
+  assert.equal(parseSource("https://mgt.buffalo.edu/a.html").contentPath, "/content/mgt/a.html");
+  assert.equal(parseSource("https://www.buffalo.edu/content/demo/x.html").contentPath, "/content/demo/x.html");
+  assert.equal(
+    buildUrl("https://publichealth.buffalo.edu/", "qa", "editor"),
+    "https://ubcms-qa.buffalo.edu/editor.html/content/sphhp/home.html"
+  );
+});
+
+test("rejects live destinations missing from the site list", () => {
+  const sites = parseLiveSites(SITE_LIST);
+  assert.equal(isLiveSite("/content/demo/x", sites), true);
+  assert.equal(isLiveSite("/content/www/demo", sites), false);
+  assert.throws(() => buildUrl("/content/www/demo.html", "live", "page", sites), /Not a live site/);
+  assert.equal(buildUrl("/content/demo.html", "live", "page", sites), "https://www.buffalo.edu/content/demo.html");
+  assert.equal(buildUrl("/content/dam/x.pdf", "live", "page", sites), "https://www.buffalo.edu/content/dam/x.pdf");
+});
+
+test("Live supports the rendered Page view only", () => {
+  for (const view of ["editor", "sites", "crxde"]) {
+    assert.throws(() => buildUrl("/content/demo.html", "live", view), /Page view only/);
   }
 });

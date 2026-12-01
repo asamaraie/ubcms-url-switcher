@@ -4,6 +4,7 @@
   "version": "1.0.1",
   "description": "Switch UBCMS environments (including localhost), AEM views, or CRX/DE, or translate live Buffalo URLs.",
   "permissions": ["activeTab"],
+  "host_permissions": ["https://www.buffalo.edu/etc/all-sites.html"],
   "browser_specific_settings": {
     "gecko": {
       "id": "ubcms-url-switcher@ubcms",
