@@ -60,7 +60,8 @@ export async function initializePopup(
       }
       const hints = [useAdvanced ? target.origin : "Using the basic environment above."];
       if (target.role !== "author") hints.push("Page only; no author consoles.");
-      if (target.origin.startsWith("http:")) hints.push("HTTP is unencrypted.");
+      const loopback = new URL(target.origin).hostname === "localhost";
+      if (target.origin.startsWith("http:") && !loopback) hints.push("HTTP is unencrypted.");
       if (target.balanced) hints.push("Load balanced; server may vary.");
       targetHint.textContent = hints.join(" ");
       const url = buildUrl(source.value, targetId, view.value);
