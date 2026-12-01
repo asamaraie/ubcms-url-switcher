@@ -289,3 +289,15 @@ test("resizes fields without CSS field-sizing support and keeps long URLs scroll
   await f.elements.source.emit("input");
   assert.equal(f.elements.source.style.height, "35px");
 });
+
+test("CRX/DE tab preselects CRX/DE and switches to localhost", async () => {
+  const f = fixture();
+  f.tabs.query = async () => [{ id: 42, url: "https://ubcms-qa2.buffalo.edu/crx/de/index.jsp#/content/demo" }];
+  await initializePopup(f.document, f.tabs, f.clipboard);
+  assert.equal(f.elements.environment.value, "qa2");
+  assert.equal(f.elements.view.value, "crxde");
+  f.elements.environment.value = "localhost";
+  await f.elements.environment.emit("change");
+  assert.equal(f.elements.preview.value, "http://localhost:4502/crx/de/index.jsp#/content/demo");
+  assert.doesNotMatch(f.elements["target-hint"].textContent, /HTTP is unencrypted/);
+});

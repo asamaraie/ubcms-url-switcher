@@ -230,3 +230,67 @@ test("published DAM links retain resource paths instead of adding .html or an As
     "https://cmsdisp-syr.acsu.buffalo.edu/content/dam/demo/photos"
   );
 });
+
+test("localhost author and publisher use their AEM ports and round-trip as sources", () => {
+  assert.equal(
+    buildUrl("https://ubcms-qa.buffalo.edu/editor.html/content/demo.html?q=1#s", "localhost", "editor"),
+    "http://localhost:4502/editor.html/content/demo.html?q=1#s"
+  );
+  assert.equal(
+    buildUrl("http://localhost:4502/editor.html/content/demo.html", "localhost-publisher", "page"),
+    "http://localhost:4503/content/demo.html"
+  );
+  assert.equal(parseSource("http://localhost:4502/sites.html/content/demo").environment, "localhost");
+  assert.equal(parseSource("http://localhost:4503/content/demo.html").environment, "localhost-publisher");
+  for (const input of [
+    "http://localhost/content/demo.html",
+    "https://localhost:4502/content/demo.html",
+    "http://localhost:4504/content/demo.html"
+  ]) {
+    assert.throws(() => parseSource(input), /Unsupported host/, input);
+  }
+});
+
+test("CRX/DE opens the repository node for pages, consoles and DAM on every author", () => {
+  for (const input of [
+    "/content/demo",
+    "/content/demo.html?wcmmode=disabled#section",
+    "/editor.html/content/demo.html",
+    "/sites.html/content/demo/",
+    "http://localhost:4503/content/demo.html"
+  ]) {
+    assert.equal(buildUrl(input, "localhost", "crxde"), "http://localhost:4502/crx/de/index.jsp#/content/demo");
+  }
+  assert.equal(buildUrl("/content/demo", "qa2", "crxde"), "https://ubcms-qa2.buffalo.edu/crx/de/index.jsp#/content/demo");
+  assert.equal(
+    buildUrl("/content/demo", "qa-author-direct", "crxde"),
+    "https://cmsauthqa1.acsu.buffalo.edu:8443/crx/de/index.jsp#/content/demo"
+  );
+  assert.equal(
+    buildUrl("/assets.html/content/dam/demo/photo.jpg", "dev", "crxde"),
+    "https://ubcms-dev.acsu.buffalo.edu/crx/de/index.jsp#/content/dam/demo/photo.jpg"
+  );
+  assert.throws(() => buildUrl("/content/demo", "qa-publisher", "crxde"), /rendered Page view only/);
+});
+
+test("CRX/DE URLs are recognized and switch back to other environments and views", () => {
+  const source = "https://ubcms-qa2.buffalo.edu/crx/de/index.jsp#/content/demo/jcr:content/root";
+  const parsed = parseSource(source);
+  assert.equal(parsed.environment, "qa2");
+  assert.equal(parsed.view, "crxde");
+  assert.equal(parsed.contentPath, "/content/demo");
+  assert.equal(buildUrl(source, "localhost", "crxde"), "http://localhost:4502/crx/de/index.jsp#/content/demo/jcr:content/root");
+  assert.equal(buildUrl(source, "qa", "editor"), "https://ubcms-qa.buffalo.edu/editor.html/content/demo.html");
+  assert.equal(buildUrl(source, "localhost-publisher", "page"), "http://localhost:4503/content/demo.html");
+  assert.equal(
+    buildUrl("http://localhost:4502/crx/de/index.jsp#/content/dam/demo/photo.jpg/jcr%3Acontent/renditions", "qa", "assets"),
+    "https://ubcms-qa.buffalo.edu/assets.html/content/dam/demo/photo.jpg"
+  );
+  for (const input of [
+    "http://localhost:4502/crx/de/index.jsp",
+    "http://localhost:4502/crx/de/index.jsp#/apps/wci",
+    "http://localhost:4502/crx/de/index.jsp#/content-other"
+  ]) {
+    assert.throws(() => parseSource(input), /CRX\/DE path/, input);
+  }
+});

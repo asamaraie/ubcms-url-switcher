@@ -2,7 +2,8 @@ export const ENVIRONMENTS = Object.freeze({
   author: "https://ubcms-author.buffalo.edu",
   qa: "https://ubcms-qa.buffalo.edu",
   qa2: "https://ubcms-qa2.buffalo.edu",
-  dev: "https://ubcms-dev.acsu.buffalo.edu"
+  dev: "https://ubcms-dev.acsu.buffalo.edu",
+  localhost: "http://localhost:4502"
 });
 
 export const ADVANCED_TARGETS = Object.freeze([
@@ -33,7 +34,8 @@ export const ADVANCED_TARGETS = Object.freeze([
   { id: "syracuse-author", group: "Syracuse", label: "Author", role: "author", origin: "https://ubcms-emergency.buffalo.edu" },
   { id: "syracuse-author-direct", group: "Syracuse", label: "Author (direct)", role: "author", origin: "https://cmsauth-syr.acsu.buffalo.edu:8443" },
   { id: "syracuse-publisher", group: "Syracuse", label: "Publisher", role: "publisher", origin: "https://cmspub-syr.acsu.buffalo.edu:9443" },
-  { id: "syracuse-dispatcher", group: "Syracuse", label: "Dispatcher", role: "dispatcher", origin: "https://cmsdisp-syr.acsu.buffalo.edu" }
+  { id: "syracuse-dispatcher", group: "Syracuse", label: "Dispatcher", role: "dispatcher", origin: "https://cmsdisp-syr.acsu.buffalo.edu" },
+  { id: "localhost-publisher", group: "Localhost", label: "Publisher", role: "publisher", origin: "http://localhost:4503" }
 ]);
 
 export function getTarget(id) {
@@ -47,7 +49,9 @@ export function getTarget(id) {
   return target;
 }
 
-const VIEWS = new Set(["page", "editor", "sites", "assets"]);
+const VIEWS = new Set(["page", "editor", "sites", "assets", "crxde"]);
+const CRXDE_PATHS = new Set(["/crx/de", "/crx/de/", "/crx/de/index.jsp"]);
+const JCR_CONTENT = /\/jcr(?::|%3A)content(?:\/.*)?$/i;
 const PREFIXES = [
   ["/editor.html", "editor"],
   ["/sites.html", "sites"],
@@ -76,9 +80,10 @@ export function parseSource(input) {
   if (url.username || url.password) {
     throw new Error("URLs with credentials are not supported.");
   }
-  const environment = Object.keys(ENVIRONMENTS).find(
-    (key) => !url.port && new URL(ENVIRONMENTS[key]).hostname === url.hostname
-  ) ?? ADVANCED_TARGETS.find((target) => target.origin === url.origin)?.id;
+  const environment = Object.keys(ENVIRONMENTS).find((key) => {
+    const known = new URL(ENVIRONMENTS[key]);
+    return url.origin === known.origin || (!url.port && !known.port && known.hostname === url.hostname);
+  }) ?? ADVANCED_TARGETS.find((target) => target.origin === url.origin)?.id;
   const live = !pathOnly && !url.port && url.hostname === "www.buffalo.edu";
   if (!environment && !live) {
     throw new Error("Unsupported host, scheme or port. Use a configured target or www.buffalo.edu.");
@@ -86,7 +91,19 @@ export function parseSource(input) {
 
   let contentPath = url.pathname;
   let view = "page";
-  if (live) {
+  let nodePath;
+  let { search, hash } = url;
+  if (!live && CRXDE_PATHS.has(contentPath)) {
+    // CRXDE Lite keeps the repository node path in the fragment.
+    nodePath = url.hash.slice(1).replace(/\/+$/, "");
+    contentPath = nodePath.replace(JCR_CONTENT, "");
+    view = "crxde";
+    search = "";
+    hash = "";
+    if (!isWithin(contentPath, "/content")) {
+      throw new Error("Unsupported CRX/DE path. Select a node under /content.");
+    }
+  } else if (live) {
     contentPath = `/content/www${contentPath}`;
     view = "editor";
   } else {
@@ -118,8 +135,9 @@ export function parseSource(input) {
     view: pathOnly && !dam ? "editor" : view,
     contentPath,
     dam,
-    search: url.search,
-    hash: url.hash
+    ...(nodePath && { nodePath }),
+    search,
+    hash
   };
 }
 
@@ -133,6 +151,11 @@ export function buildUrl(input, environment, view) {
   }
   const source = parseSource(input);
   let path = source.contentPath;
+  if (view === "crxde") {
+    path = source.nodePath ?? path.replace(/\/+$/, "");
+    if (!source.nodePath && !source.dam) path = path.replace(/\.html$/, "");
+    return `${target.origin}/crx/de/index.jsp#${path}`;
+  }
   if (source.dam && target.role !== "author") {
     // Published assets use their original resource path, not an author console.
     path = source.contentPath;

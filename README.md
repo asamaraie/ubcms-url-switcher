@@ -87,8 +87,8 @@ page; users should download the bundled signed package instead.
 ## Use
 
 - The popup reads the current tab. You can also paste a full URL or `/content/` path.
-- Choose **Author**, **QA**, **QA2**, or **Dev**.
-- Choose **Page**, **Editor**, **Sites**, or **Assets**.
+- Choose **Author**, **QA**, **QA2**, **Dev**, or **Localhost**.
+- Choose **Page**, **Editor**, **Sites**, **Assets**, or **CRX/DE**.
 - Check the destination preview. **Open URL** navigates the current tab by default.
 - Select **Open in a new tab** to keep the current tab and open a separate tab.
 - **Copy URL** copies exactly the previewed destination.
@@ -112,7 +112,7 @@ require scrolling; content is never clipped or hidden to suppress scrollbars.
 
 Expand **Advanced targets** only when you need direct instances, publishers,
 dispatchers, Training, or Syracuse. Choose a server grouped by environment.
-The basic Author, QA, QA2, and Dev shortcuts remain available outside Advanced.
+The basic Author, QA, QA2, Dev, and Localhost shortcuts remain available outside Advanced.
 
 - A selected advanced target overrides and disables the basic environment control
   while the section is open. The preview always shows the actual destination.
@@ -121,7 +121,7 @@ The basic Author, QA, QA2, and Dev shortcuts remain available outside Advanced.
   above** to stop overriding without closing the section.
 - Publishers and dispatchers force **Page** and disable the view selector.
   `/editor.html`, `/sites.html`, and `/assets.html` are not sent to those servers.
-  Authors retain Page, Editor, Sites, and Assets.
+  Authors retain Page, Editor, Sites, Assets, and CRX/DE.
 - A publisher/dispatcher receives the normalized `/content/...html` path,
   including `/content/www` when present. DAM resources retain their original
   resource path and extension. Queries and fragments are retained.
@@ -141,7 +141,8 @@ The original author tab stays available for comparison.
 ### Included server origins
 
 Targets are based on the UBCMS host inventory. Ports and protocols are
-intentional; HTTP targets are explicitly labeled as unencrypted in the popup.
+intentional; HTTP targets are explicitly labeled as unencrypted in the popup
+(except `localhost`, which stays on your machine).
 
 | Group | Role | Origins |
 | --- | --- | --- |
@@ -165,6 +166,7 @@ intentional; HTTP targets are explicitly labeled as unencrypted in the popup.
 | Syracuse | Authors | `https://ubcms-emergency.buffalo.edu`, `https://cmsauth-syr.acsu.buffalo.edu:8443` |
 | Syracuse | Publisher | `https://cmspub-syr.acsu.buffalo.edu:9443` |
 | Syracuse | Dispatcher | `https://cmsdisp-syr.acsu.buffalo.edu` |
+| Localhost | Publisher | `http://localhost:4503` |
 
 The QA2 dispatcher target uses HTTPS. Only the production publisher instances
 listed above are included; do not infer a server count from a load-balanced URL.
@@ -180,6 +182,10 @@ comparison. No VPN setup, server-console login, or authentication is automated.
 | QA | `https://ubcms-qa.buffalo.edu` |
 | QA2 | `https://ubcms-qa2.buffalo.edu` |
 | Dev | `https://ubcms-dev.acsu.buffalo.edu` |
+| Localhost | `http://localhost:4502` (local AEM author) |
+
+The local publisher `http://localhost:4503` is under **Advanced targets → Localhost**.
+Other localhost ports, and `https://localhost`, are not recognized.
 
 For `/content/demo-next-gen.html`:
 
@@ -189,6 +195,7 @@ For `/content/demo-next-gen.html`:
 | Editor | `/editor.html/content/demo-next-gen.html` |
 | Sites | `/sites.html/content/demo-next-gen` |
 | Assets | `/assets.html/content/dam/demo-next-gen` |
+| CRX/DE | `/crx/de/index.jsp#/content/demo-next-gen` |
 
 Live example:
 
@@ -214,12 +221,26 @@ segment, and nested page segments are not included. Live URLs mapped under
 `/content/www/...` open `/assets.html/content/dam/www`. The `/content` root
 itself opens `/assets.html/content/dam`.
 
+CRX/DE opens CRXDE Lite on the selected author (any basic environment, including
+Localhost, or an advanced author) at the repository node: the trailing `.html` and
+any view prefix are removed, DAM paths keep their extension, and the query string
+and fragment are dropped because CRXDE uses the fragment for the node path.
+Examples: `/content/demo` on Localhost opens
+`http://localhost:4502/crx/de/index.jsp#/content/demo`; on QA2 it opens
+`https://ubcms-qa2.buffalo.edu/crx/de/index.jsp#/content/demo`. Publishers and
+dispatchers do not offer CRX/DE.
+
+A CRXDE URL (`/crx/de/index.jsp#/content/...`) is recognized as a source. Switching
+to another CRX/DE keeps the exact node, including `jcr:content` children. Other
+views use the containing page or asset: everything from `/jcr:content` onward is
+removed. Nodes outside `/content` display an error.
+
 An existing DAM folder or asset path is retained when changing environments.
 The tool does not guess a corresponding page from an asset.
 For a DAM source on author targets, use Assets (or Sites); Page and Editor display
 an error. Publisher and dispatcher targets serve the raw DAM resource in Page view.
 
-Basic destinations use HTTPS. Advanced destinations use the exact documented
+Basic destinations use HTTPS, except Localhost (`http://localhost:4502`). Advanced destinations use the exact documented
 scheme and port. Unsupported schemes, hosts, credentials, unlisted ports, and
 unsupported paths display errors and disable navigation.
 The extension rewrites URLs only: it does not verify that content exists,
@@ -272,5 +293,9 @@ These do not replace testing an installed extension in each browser.
    Advanced and verify the basic environment and previous author view return.
 10. Select Training Publisher and confirm `:9443`; switch to Training Author
     and confirm author views become available. Repeat with Syracuse.
-11. Select an HTTP dispatcher or load-balanced target. Confirm the unencrypted
+11. Paste `/content/demo`, select Localhost / CRX/DE, and confirm
+    `http://localhost:4502/crx/de/index.jsp#/content/demo`. Switch to QA2 and confirm
+    `https://ubcms-qa2.buffalo.edu/crx/de/index.jsp#/content/demo`; open it, reopen the
+    popup, and confirm the CRXDE tab preselects QA2 / CRX/DE.
+12. Select an HTTP dispatcher or load-balanced target. Confirm the unencrypted
     connection warning and, where applicable, the load-balancing note.
