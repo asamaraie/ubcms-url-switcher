@@ -1,9 +1,40 @@
-import { ADVANCED_TARGETS, buildUrl, ENVIRONMENTS, getTarget, parseSource } from "./url-utils.js";
+import {
+  ADVANCED_TARGETS, buildUrl, ENVIRONMENTS, getTarget, isLiveSite, LIVE_SITES_URL, parseLiveSites, parseSource
+} from "./url-utils.js";
+
+const LIVE_CACHE_KEY = "liveSites";
+const LIVE_CACHE_MS = 24 * 60 * 60 * 1000;
+
+// Returns cached site roots when fresh; otherwise refetches, falling back to stale cache, then null.
+export async function loadLiveSites(fetch = globalThis.fetch, storage = globalThis.localStorage, now = Date.now()) {
+  let cached = null;
+  try {
+    cached = JSON.parse(storage?.getItem(LIVE_CACHE_KEY) ?? "null");
+  } catch {
+    cached = null;
+  }
+  if (Array.isArray(cached?.sites) && now - cached.fetchedAt < LIVE_CACHE_MS) return cached.sites;
+  try {
+    const response = await fetch(LIVE_SITES_URL, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const sites = parseLiveSites(await response.text());
+    if (!sites.length) throw new Error("No sites found.");
+    try {
+      storage?.setItem(LIVE_CACHE_KEY, JSON.stringify({ fetchedAt: now, sites }));
+    } catch {
+      // Caching is optional.
+    }
+    return sites;
+  } catch {
+    return Array.isArray(cached?.sites) ? cached.sites : null;
+  }
+}
 
 export async function initializePopup(
   document,
   tabs = (globalThis.browser ?? globalThis.chrome)?.tabs,
-  clipboard = globalThis.navigator?.clipboard
+  clipboard = globalThis.navigator?.clipboard,
+  liveSitesLoader = loadLiveSites
 ) {
   const source = document.getElementById("source");
   const environment = document.getElementById("environment");
@@ -17,7 +48,11 @@ export async function initializePopup(
   const copyButton = document.getElementById("copy");
   const error = document.getElementById("error");
   const status = document.getElementById("status");
+  const liveOption = document.getElementById("environment-live");
   let originalTabId;
+  let liveSites = null;
+  let liveSitesLoaded = false;
+  let initNotice = false;
   let authorView = view.value;
 
   function resizeFields() {
@@ -58,14 +93,29 @@ export async function initializePopup(
         if (view.disabled) view.value = authorView;
         view.disabled = false;
       }
+      if (liveOption) {
+        let liveSource = true;
+        try {
+          const parsed = parseSource(source.value);
+          liveSource = !liveSites || parsed.dam || isLiveSite(parsed.contentPath, liveSites);
+        } catch {
+          // Source errors are reported for the selected target below.
+        }
+        liveOption.disabled = !liveSource && environment.value !== "live";
+      }
       const hints = [useAdvanced ? target.origin : "Using the basic environment above."];
       if (target.role !== "author") hints.push("Page only; no author consoles.");
       const loopback = new URL(target.origin).hostname === "localhost";
       if (target.origin.startsWith("http:") && !loopback) hints.push("HTTP is unencrypted.");
       if (target.balanced) hints.push("Load balanced; server may vary.");
       targetHint.textContent = hints.join(" ");
-      const url = buildUrl(source.value, targetId, view.value);
+      const url = buildUrl(source.value, targetId, view.value, liveSites);
       preview.value = url;
+      if (target.role === "live" && !liveSites) {
+        status.textContent = liveSitesLoaded
+          ? "UB site list unavailable; live destination not verified."
+          : "Loading UB site list...";
+      }
       openButton.disabled = false;
       copyButton.disabled = false;
       return url;
@@ -101,6 +151,15 @@ export async function initializePopup(
   view.addEventListener("change", updatePreview);
   advanced.addEventListener("toggle", updatePreview);
   advancedTarget.addEventListener("change", updatePreview);
+
+  const liveSitesReady = Promise.resolve()
+    .then(() => liveSitesLoader())
+    .catch(() => null)
+    .then((sites) => {
+      liveSites = sites;
+      liveSitesLoaded = true;
+      if (source.value.trim() && !initNotice) updatePreview();
+    });
 
   openButton.addEventListener("click", async () => {
     const url = updatePreview();
@@ -157,6 +216,9 @@ export async function initializePopup(
       status.textContent = "";
       error.textContent = failure.message;
     }
+    initNotice = true;
+  } finally {
+    await liveSitesReady;
   }
 }
 
